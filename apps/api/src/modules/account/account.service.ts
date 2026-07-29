@@ -1,0 +1,55 @@
+import { hash } from '@node-rs/argon2';
+import { AccountStatus, PlanCode, prisma } from '@orcaai/db';
+
+import { HttpError } from '../../errors.js';
+import type { AccountPublic, CreateAccountInput } from './account.schema.js';
+
+/** Violação de unique constraint do Prisma. */
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
+}
+
+export class AccountService {
+  /**
+   * Cria uma conta nova. Toda conta nasce em TRIAL/ONBOARDING — o plano só muda
+   * depois, quando a primeira cobrança é paga.
+   */
+  public async create(input: CreateAccountInput): Promise<AccountPublic> {
+    const passwordHash = await hash(input.password);
+
+    try {
+      const account = await prisma.account.create({
+        data: {
+          email: input.email,
+          passwordHash,
+          ownerName: input.ownerName,
+          tradeName: input.tradeName,
+          document: input.document,
+          phone: input.phone,
+          addressLine: input.addressLine,
+          planCode: PlanCode.TRIAL,
+          status: AccountStatus.ONBOARDING,
+        },
+        select: {
+          id: true,
+          email: true,
+          ownerName: true,
+          tradeName: true,
+          phone: true,
+          planCode: true,
+          status: true,
+          onboardingDone: true,
+          createdAt: true,
+        },
+      });
+
+      return account;
+    } catch (error) {
+      // o unique de email é a única constraint que o cliente pode colidir aqui
+      if (isUniqueViolation(error)) {
+        throw HttpError.conflict('Já existe uma conta com este e-mail.');
+      }
+      throw error;
+    }
+  }
+}

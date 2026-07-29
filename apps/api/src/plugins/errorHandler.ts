@@ -1,10 +1,20 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
+import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 import { ZodError, z } from 'zod';
 
 import { config } from '../config.js';
 
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    // falha de validação vinda do validatorCompiler do zod (body/params/query)
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return reply.status(422).send({
+        error: 'ValidationError',
+        message: 'Dados inválidos.',
+        issues: error.validation,
+      });
+    }
+
     if (error instanceof ZodError) {
       return reply.status(422).send({
         error: 'ValidationError',
