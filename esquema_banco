@@ -1,0 +1,155 @@
+erDiagram
+%% =========================================================
+%% OrçaAI Agent — MVP 15 dias — 9 tabelas
+%% ACCOUNT = user + business + instância WhatsApp (tudo 1:1)
+%% Limite diário: COUNT em QUOTE, sem tabela de agregação
+%% =========================================================
+
+    ACCOUNT {
+        uuid id PK
+        string email UK
+        string password_hash
+        string owner_name
+        string trade_name
+        string document "CPF|CNPJ"
+        string phone
+        text address_line
+        string plan_code "TRIAL|BASICO|PRO|PREMIUM"
+        enum status "ONBOARDING|ACTIVE|BLOCKED"
+        boolean auto_send_quotes "auto x aprovação manual"
+        text ai_system_prompt "estilo aprendido no onboarding"
+        jsonb onboarding_answers
+        boolean onboarding_done
+        decimal ai_cost_limit_brl "corte de segurança"
+        decimal ai_cost_month_brl "acumulado do mês"
+        date subscription_due_date
+        string wa_provider "Z_API|ZAPSTER"
+        string wa_instance_id UK
+        string wa_phone
+        enum wa_status "QR_PENDING|CONNECTED|DISCONNECTED"
+        timestamp wa_connected_at
+        timestamp created_at
+        timestamp updated_at
+    }
+
+%% ---------- COBRANÇA ----------
+    ACCOUNT ||--o{ CHARGE : gera
+    CHARGE {
+        uuid id PK
+        uuid account_id FK
+        enum type "SUBSCRIPTION|OVERAGE"
+        enum status "PENDING|PAID|EXPIRED"
+        decimal amount_brl
+        string provider_charge_id UK "Abacate Pay"
+        text pix_copy_paste
+        text pix_qrcode_url
+        date reference_month
+        timestamp due_at
+        timestamp paid_at
+        timestamp created_at
+    }
+
+%% ---------- INTEGRAÇÕES ----------
+    WEBHOOK_EVENT {
+        uuid id PK
+        string source "ZAPI|ABACATE"
+        string external_event_id UK "idempotência"
+        jsonb payload
+        boolean processed
+        text error_message
+        timestamp received_at
+    }
+
+%% ---------- CONVERSA ----------
+    ACCOUNT ||--o{ CUSTOMER : atende
+    CUSTOMER {
+        uuid id PK
+        uuid account_id FK
+        string phone_e164
+        string name
+        string document
+        string email
+        text address_line
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    CUSTOMER ||--o{ CONVERSATION : participa
+    ACCOUNT ||--o{ CONVERSATION : hospeda
+    CONVERSATION {
+        uuid id PK
+        uuid account_id FK
+        uuid customer_id FK
+        enum status "OPEN|WAITING_APPROVAL|HUMAN|CLOSED"
+        decimal ai_cost_brl "medição p/ excedente e corte"
+        timestamp last_message_at
+        timestamp created_at
+    }
+
+    CONVERSATION ||--o{ MESSAGE : contém
+    MESSAGE {
+        uuid id PK
+        uuid conversation_id FK
+        enum direction "IN|OUT"
+        enum sender "CUSTOMER|AI|OWNER"
+        text body
+        string media_url
+        string provider_message_id
+        int tokens_input
+        int tokens_output
+        decimal cost_brl
+        timestamp created_at
+    }
+
+%% ---------- MODELOS ----------
+    ACCOUNT ||--o{ QUOTE_TEMPLATE : salva
+    QUOTE_TEMPLATE {
+        uuid id PK
+        uuid account_id FK
+        string name
+        text ai_selection_rule "quando a IA usa este"
+        jsonb layout "header, footer, logo, campos extras"
+        text default_notes
+        boolean is_default
+        boolean is_active "soft delete"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+%% ---------- ORÇAMENTOS ----------
+    QUOTE_TEMPLATE ||--o{ QUOTE : renderiza
+    CUSTOMER ||--o{ QUOTE : recebe
+    CONVERSATION ||--o{ QUOTE : origina
+    ACCOUNT ||--o{ QUOTE : emite
+    QUOTE {
+        uuid id PK
+        uuid account_id FK
+        uuid customer_id FK
+        uuid conversation_id FK
+        uuid template_id FK "ON DELETE SET NULL"
+        string quote_number UK
+        enum status "CRIADO|AGUARDANDO_APROVACAO|ENVIADO|ACEITO|RECUSADO"
+        date issue_date
+        string customer_name_snapshot
+        string customer_document_snapshot
+        text customer_address_snapshot
+        string customer_email_snapshot
+        string customer_phone_snapshot
+        decimal total_brl
+        text notes
+        jsonb custom_fields
+        string pdf_url "fonte de verdade da 2a via"
+        timestamp sent_at
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    QUOTE ||--o{ QUOTE_ITEM : lista
+    QUOTE_ITEM {
+        uuid id PK
+        uuid quote_id FK
+        string description
+        decimal quantity
+        decimal unit_price_brl
+        decimal line_total_brl
+    }

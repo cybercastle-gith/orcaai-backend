@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm install *)",
+      "Bash(echo \"EXIT=$?\")",
+      "Bash(pnpm -r typecheck)",
+      "Bash(pnpm exec *)",
+      "Bash(pnpm -r build)",
+      "Bash(pnpm typecheck *)",
+      "Bash(pnpm lint *)",
+      "Bash(docker compose *)",
+      "Bash(pnpm infra:up)",
+      "Bash(pnpm add *)",
+      "Bash(pnpm build *)",
+      "Bash(cp /tmp/claude-1000/-home-ruan-Projetos-CyberCastle-OrcaIA/1dc9d34a-2071-42f4-8539-a69036767326/scratchpad/t.ts ./t.tmp.ts)",
+      "Bash(../../node_modules/.pnpm/tsx@4.23.1/node_modules/tsx/dist/cli.mjs t.tmp.ts)",
+      "Bash(node ../../node_modules/.pnpm/tsx@4.23.1/node_modules/tsx/dist/cli.mjs t.tmp.ts)",
+      "Bash(xargs -I{} sh -c 'echo \"--- {}\"; cat {}')",
+      "Bash(../../node_modules/typescript/bin/tsc -p tsconfig.json --showConfig)",
+      "Bash(rm -rf packages/db/dist)",
+      "Bash(pnpm --filter @orcaai/db generate)",
+      "Bash(pnpm --filter @orcaai/db build)",
+      "Bash(kill 255504 255511)",
+      "Bash(grep -nE '^#{2,3} ' docs/README.md)",
+      "Bash(timeout 570 docker build -f apps/api/Dockerfile -t orcaai-api:staging-test .)",
+      "Bash(docker rm *)",
+      "Bash(docker run *)",
+      "Bash(curl -s -w \"\\\\nHTTP %{http_code}\\\\n\" http://localhost:3009/health)"
+    ]
+  }
+}

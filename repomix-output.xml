@@ -1,0 +1,972 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.claude/
+  settings.local.json
+apps/
+  api/
+    src/
+      plugins/
+        errorHandler.ts
+        swagger.ts
+      app.ts
+      config.ts
+      server.ts
+    package.json
+    tsconfig.json
+  worker/
+    src/
+      main.ts
+    package.json
+    tsconfig.json
+infra/
+  docker-compose.yml
+packages/
+  core/
+    src/
+      index.ts
+    package.json
+    tsconfig.json
+  db/
+    prisma/
+      migrations/
+        20260729170035_init/
+          migration.sql
+        migration_lock.toml
+      schema.prisma
+    src/
+      index.ts
+    package.json
+    prisma.config.ts
+    tsconfig.json
+  shared/
+    src/
+      index.ts
+    package.json
+    tsconfig.json
+.env.example
+.gitignore
+.nvmrc
+.prettierrc.json
+eslint.config.js
+esquema_banco
+package.json
+pnpm-workspace.yaml
+tsconfig.base.json
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path=".claude/settings.local.json">
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm install *)",
+      "Bash(echo \"EXIT=$?\")",
+      "Bash(pnpm -r typecheck)",
+      "Bash(pnpm exec *)",
+      "Bash(pnpm -r build)",
+      "Bash(pnpm typecheck *)",
+      "Bash(pnpm lint *)",
+      "Bash(docker compose *)",
+      "Bash(pnpm infra:up)",
+      "Bash(pnpm add *)",
+      "Bash(pnpm build *)"
+    ]
+  }
+}
+</file>
+
+<file path="apps/api/src/plugins/errorHandler.ts">
+import type { FastifyError, FastifyInstance } from 'fastify';
+import { ZodError, z } from 'zod';
+
+import { config } from '../config.js';
+
+export function registerErrorHandler(app: FastifyInstance): void {
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.status(422).send({
+        error: 'ValidationError',
+        message: 'Dados inválidos.',
+        issues: z.treeifyError(error),
+      });
+    }
+
+    const statusCode = error.statusCode ?? 500;
+
+    if (statusCode >= 500) {
+      request.log.error({ err: error }, 'erro não tratado');
+    }
+
+    return reply.status(statusCode).send({
+      error: error.name,
+      // não vaza detalhe interno de 5xx em produção
+      message:
+        statusCode >= 500 && config.isProduction ? 'Erro interno do servidor.' : error.message,
+    });
+  });
+
+  app.setNotFoundHandler((request, reply) =>
+    reply.status(404).send({
+      error: 'NotFound',
+      message: `Rota ${request.method} ${request.url} não encontrada.`,
+    }),
+  );
+}
+</file>
+
+<file path="apps/api/src/plugins/swagger.ts">
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import type { FastifyInstance } from 'fastify';
+
+import { config } from '../config.js';
+
+export async function registerSwagger(app: FastifyInstance): Promise<void> {
+  await app.register(swagger, {
+    openapi: {
+      info: {
+        title: 'OrçaAI API',
+        description: 'API do OrçaAI — orçamentos via WhatsApp.',
+        version: '1.0.0',
+      },
+      servers: [{ url: `http://localhost:${config.port}` }],
+    },
+  });
+
+  await app.register(swaggerUi, {
+    routePrefix: '/api-docs',
+    uiConfig: { docExpansion: 'list', deepLinking: true },
+  });
+}
+</file>
+
+<file path="apps/api/src/app.ts">
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import { prisma } from '@orcaai/db';
+import Fastify, { type FastifyInstance } from 'fastify';
+
+import { config } from './config.js';
+import { registerErrorHandler } from './plugins/errorHandler.js';
+import { registerSwagger } from './plugins/swagger.js';
+
+export class App {
+  private readonly _app: FastifyInstance;
+
+  constructor() {
+    this._app = Fastify({
+      logger: { level: config.isProduction ? 'info' : 'debug' },
+      trustProxy: true,
+    });
+
+    this.registerGracefulShutdown();
+  }
+
+  private registerGracefulShutdown(): void {
+    const handleShutdown = async (signal: string) => {
+      this._app.log.info(`[App] recebida ${signal}; encerrando...`);
+      try {
+        // fecha o servidor antes do banco: requisições em voo terminam com conexão viva
+        await this._app.close();
+        await prisma.$disconnect();
+        process.exit(0);
+      } catch (error) {
+        this._app.log.error({ err: error }, '[App] falha no shutdown');
+        process.exit(1);
+      }
+    };
+
+    process.once('SIGINT', () => void handleShutdown('SIGINT'));
+    process.once('SIGTERM', () => void handleShutdown('SIGTERM'));
+  }
+
+  private async plugins(): Promise<void> {
+    await this._app.register(helmet, {
+      // o Swagger UI usa script inline; só relaxamos a CSP onde ele é servido
+      contentSecurityPolicy: config.docsEnabled
+        ? {
+            directives: {
+              'default-src': ["'self'"],
+              'base-uri': ["'self'"],
+              'font-src': ["'self'", 'https:', 'data:'],
+              'form-action': ["'self'"],
+              'frame-ancestors': ["'self'"],
+              'img-src': ["'self'", 'data:', 'https:'],
+              'object-src': ["'none'"],
+              'script-src': ["'self'", "'unsafe-inline'"],
+              'style-src': ["'self'", 'https:', "'unsafe-inline'"],
+            },
+          }
+        : undefined,
+    });
+    await this._app.register(cors, {
+      origin: config.corsOrigins,
+      methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE'],
+      credentials: true,
+      exposedHeaders: ['Content-Disposition'],
+    });
+  }
+
+  private async routes(): Promise<void> {
+    // precisa vir antes das rotas: o swagger coleta os schemas no registro delas
+    if (config.docsEnabled) {
+      await registerSwagger(this._app);
+    }
+
+    this._app.get(
+      '/health',
+      {
+        schema: {
+          tags: ['infra'],
+          summary: 'Verifica se a API está no ar.',
+          response: {
+            200: {
+              type: 'object',
+              properties: { status: { type: 'string' }, mode: { type: 'string' } },
+            },
+          },
+        },
+      },
+      async () => ({ status: 'ok', mode: config.mode }),
+    );
+
+    // módulos de domínio entram aqui:
+    // await this._app.register(whatsappRoutes, { prefix: '/whatsapp' });
+
+    registerErrorHandler(this._app);
+  }
+
+  private async initDatabase(): Promise<void> {
+    try {
+      await prisma.$connect();
+      this._app.log.info('DataBase connected');
+    } catch (error) {
+      this._app.log.error({ err: error }, 'DataBase error');
+      process.exit(1);
+    }
+  }
+
+  public async listen(): Promise<void> {
+    await this.plugins();
+    await this.routes();
+    await this.initDatabase();
+
+    await this._app.listen({ port: config.port, host: '0.0.0.0' });
+    this._app.log.info(`🚀 Server running at http://0.0.0.0:${config.port}`);
+  }
+
+  public get app(): FastifyInstance {
+    return this._app;
+  }
+}
+</file>
+
+<file path="apps/api/src/config.ts">
+import { z } from 'zod';
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3001),
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().min(1),
+  CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  DOCS_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
+});
+
+const parsed = schema.safeParse(process.env);
+
+if (!parsed.success) {
+  console.error('[config] variáveis de ambiente inválidas:');
+  console.error(z.prettifyError(parsed.error));
+  process.exit(1);
+}
+
+const env = parsed.data;
+
+export const config = {
+  mode: env.NODE_ENV,
+  isProduction: env.NODE_ENV === 'production',
+  port: env.PORT,
+  // fora de produção os docs ficam ligados por padrão
+  docsEnabled: env.DOCS_ENABLED || env.NODE_ENV !== 'production',
+  databaseUrl: env.DATABASE_URL,
+  redisUrl: env.REDIS_URL,
+  corsOrigins: env.CORS_ORIGINS.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+} as const;
+</file>
+
+<file path="apps/api/src/server.ts">
+import { App } from './app.js';
+
+await new App().listen();
+</file>
+
+<file path="apps/api/package.json">
+{
+  "name": "@orcaai/api",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "main": "./dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
+    "start": "node --env-file-if-exists=../../.env dist/server.js",
+    "migrate:deploy": "pnpm --filter @orcaai/db exec prisma migrate deploy"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.3.0",
+    "@fastify/helmet": "^13.1.0",
+    "@fastify/swagger": "^9.8.1",
+    "@fastify/swagger-ui": "^6.1.1",
+    "@orcaai/core": "workspace:*",
+    "@orcaai/db": "workspace:*",
+    "@orcaai/shared": "workspace:*",
+    "bullmq": "^5.66.2",
+    "fastify": "^5.6.2",
+    "ioredis": "^5.9.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.6",
+    "typescript": "^6.0.3"
+  }
+}
+</file>
+
+<file path="apps/api/tsconfig.json">
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}
+</file>
+
+<file path="apps/worker/src/main.ts">
+export {};
+</file>
+
+<file path="apps/worker/package.json">
+{
+  "name": "@orcaai/worker",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js"
+  },
+  "dependencies": {
+    "@orcaai/core": "workspace:*",
+    "@orcaai/db": "workspace:*",
+    "@orcaai/shared": "workspace:*",
+    "bullmq": "^5.66.2",
+    "ioredis": "^5.9.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.6",
+    "typescript": "^6.0.3"
+  }
+}
+</file>
+
+<file path="apps/worker/tsconfig.json">
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}
+</file>
+
+<file path="infra/docker-compose.yml">
+name: orcaai
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env da raiz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env da raiz}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB no .env da raiz}
+    ports:
+      # 5432 e 5433 já estão ocupadas nesta máquina (Postgres do host e postgres_solar)
+      - '${POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction é obrigatório: com eviction o BullMQ perde jobs silenciosamente
+    command: ['redis-server', '--maxmemory-policy', 'noeviction', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:
+</file>
+
+<file path="packages/core/src/index.ts">
+export {};
+</file>
+
+<file path="packages/core/package.json">
+{
+  "name": "@orcaai/core",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@orcaai/shared": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}
+</file>
+
+<file path="packages/core/tsconfig.json">
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}
+</file>
+
+<file path="packages/db/prisma/migrations/20260729170035_init/migration.sql">
+-- CreateTable
+CREATE TABLE "tenants" (
+    "id" UUID NOT NULL,
+    "name" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "tenants_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "webhook_events" (
+    "id" UUID NOT NULL,
+    "provider" TEXT NOT NULL,
+    "external_id" TEXT NOT NULL,
+    "payload" JSONB NOT NULL,
+    "received_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "processed_at" TIMESTAMP(3),
+
+    CONSTRAINT "webhook_events_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE INDEX "webhook_events_processed_at_idx" ON "webhook_events"("processed_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "webhook_events_provider_external_id_key" ON "webhook_events"("provider", "external_id");
+</file>
+
+<file path="packages/db/prisma/migrations/migration_lock.toml">
+# Please do not edit this file manually
+# It should be added in your version-control system (e.g., Git)
+provider = "postgresql"
+</file>
+
+<file path="packages/db/prisma/schema.prisma">
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tenants")
+}
+
+model WebhookEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  provider    String
+  externalId  String    @map("external_id")
+  payload     Json
+  receivedAt  DateTime  @default(now()) @map("received_at")
+  processedAt DateTime? @map("processed_at")
+
+  @@unique([provider, externalId])
+  @@index([processedAt])
+  @@map("webhook_events")
+}
+</file>
+
+<file path="packages/db/src/index.ts">
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from './generated/prisma/client.js';
+
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+
+const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+
+export const prisma = globalForPrisma.prisma ?? new PrismaClient({ adapter });
+
+if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
+
+export * from './generated/prisma/client.js';
+</file>
+
+<file path="packages/db/package.json">
+{
+  "name": "@orcaai/db",
+  "version": "1.0.0",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate dev"
+  },
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "private": true,
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.9.1",
+    "@prisma/client": "^7.9.1"
+  },
+  "devDependencies": {
+    "dotenv": "^17.2.5",
+    "prisma": "^7.9.1",
+    "typescript": "^6.0.3"
+  }
+}
+</file>
+
+<file path="packages/db/prisma.config.ts">
+import { fileURLToPath } from 'node:url';
+import { config as loadEnv } from 'dotenv';
+import { defineConfig, env } from 'prisma/config';
+
+// .env fica na raiz do monorepo, não em packages/db
+loadEnv({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
+
+export default defineConfig({
+  schema: 'prisma/schema.prisma',
+  datasource: {
+    url: env('DATABASE_URL'),
+  },
+});
+</file>
+
+<file path="packages/db/tsconfig.json">
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}
+</file>
+
+<file path="packages/shared/src/index.ts">
+export {};
+</file>
+
+<file path="packages/shared/package.json">
+{
+  "name": "@orcaai/shared",
+  "version": "1.0.0",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "type": "module",
+  "private": true,
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}
+</file>
+
+<file path="packages/shared/tsconfig.json">
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}
+</file>
+
+<file path=".gitignore">
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+packages/db/src/generated/
+*.log
+.DS_Store
+</file>
+
+<file path=".nvmrc">
+22
+</file>
+
+<file path=".prettierrc.json">
+{
+  "singleQuote": true,
+  "semi": true,
+  "trailingComma": "all",
+  "printWidth": 100,
+  "tabWidth": 2
+}
+</file>
+
+<file path="eslint.config.js">
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+
+export default tseslint.config(
+  {
+    ignores: ['**/dist/**', '**/node_modules/**', 'packages/db/src/generated/**'],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    files: ['packages/core/**/*.ts'],
+    rules: {
+      // packages/core não importa framework
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['fastify', 'fastify/*', '@fastify/*', 'bullmq', 'ioredis', '@orcaai/db'],
+              message:
+                'packages/core é agnóstico de framework e infraestrutura: use as ports em src/ports.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+);
+</file>
+
+<file path="esquema_banco">
+erDiagram
+%% =========================================================
+%% OrçaAI Agent — MVP 15 dias — 9 tabelas
+%% ACCOUNT = user + business + instância WhatsApp (tudo 1:1)
+%% Limite diário: COUNT em QUOTE, sem tabela de agregação
+%% =========================================================
+
+    ACCOUNT {
+        uuid id PK
+        string email UK
+        string password_hash
+        string owner_name
+        string trade_name
+        string document "CPF|CNPJ"
+        string phone
+        text address_line
+        string plan_code "TRIAL|BASICO|PRO|PREMIUM"
+        enum status "ONBOARDING|ACTIVE|BLOCKED"
+        boolean auto_send_quotes "auto x aprovação manual"
+        text ai_system_prompt "estilo aprendido no onboarding"
+        jsonb onboarding_answers
+        boolean onboarding_done
+        decimal ai_cost_limit_brl "corte de segurança"
+        decimal ai_cost_month_brl "acumulado do mês"
+        date subscription_due_date
+        string wa_provider "Z_API|ZAPSTER"
+        string wa_instance_id UK
+        string wa_phone
+        enum wa_status "QR_PENDING|CONNECTED|DISCONNECTED"
+        timestamp wa_connected_at
+        timestamp created_at
+        timestamp updated_at
+    }
+
+%% ---------- COBRANÇA ----------
+    ACCOUNT ||--o{ CHARGE : gera
+    CHARGE {
+        uuid id PK
+        uuid account_id FK
+        enum type "SUBSCRIPTION|OVERAGE"
+        enum status "PENDING|PAID|EXPIRED"
+        decimal amount_brl
+        string provider_charge_id UK "Abacate Pay"
+        text pix_copy_paste
+        text pix_qrcode_url
+        date reference_month
+        timestamp due_at
+        timestamp paid_at
+        timestamp created_at
+    }
+
+%% ---------- INTEGRAÇÕES ----------
+    WEBHOOK_EVENT {
+        uuid id PK
+        string source "ZAPI|ABACATE"
+        string external_event_id UK "idempotência"
+        jsonb payload
+        boolean processed
+        text error_message
+        timestamp received_at
+    }
+
+%% ---------- CONVERSA ----------
+    ACCOUNT ||--o{ CUSTOMER : atende
+    CUSTOMER {
+        uuid id PK
+        uuid account_id FK
+        string phone_e164
+        string name
+        string document
+        string email
+        text address_line
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    CUSTOMER ||--o{ CONVERSATION : participa
+    ACCOUNT ||--o{ CONVERSATION : hospeda
+    CONVERSATION {
+        uuid id PK
+        uuid account_id FK
+        uuid customer_id FK
+        enum status "OPEN|WAITING_APPROVAL|HUMAN|CLOSED"
+        decimal ai_cost_brl "medição p/ excedente e corte"
+        timestamp last_message_at
+        timestamp created_at
+    }
+
+    CONVERSATION ||--o{ MESSAGE : contém
+    MESSAGE {
+        uuid id PK
+        uuid conversation_id FK
+        enum direction "IN|OUT"
+        enum sender "CUSTOMER|AI|OWNER"
+        text body
+        string media_url
+        string provider_message_id
+        int tokens_input
+        int tokens_output
+        decimal cost_brl
+        timestamp created_at
+    }
+
+%% ---------- MODELOS ----------
+    ACCOUNT ||--o{ QUOTE_TEMPLATE : salva
+    QUOTE_TEMPLATE {
+        uuid id PK
+        uuid account_id FK
+        string name
+        text ai_selection_rule "quando a IA usa este"
+        jsonb layout "header, footer, logo, campos extras"
+        text default_notes
+        boolean is_default
+        boolean is_active "soft delete"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+%% ---------- ORÇAMENTOS ----------
+    QUOTE_TEMPLATE ||--o{ QUOTE : renderiza
+    CUSTOMER ||--o{ QUOTE : recebe
+    CONVERSATION ||--o{ QUOTE : origina
+    ACCOUNT ||--o{ QUOTE : emite
+    QUOTE {
+        uuid id PK
+        uuid account_id FK
+        uuid customer_id FK
+        uuid conversation_id FK
+        uuid template_id FK "ON DELETE SET NULL"
+        string quote_number UK
+        enum status "CRIADO|AGUARDANDO_APROVACAO|ENVIADO|ACEITO|RECUSADO"
+        date issue_date
+        string customer_name_snapshot
+        string customer_document_snapshot
+        text customer_address_snapshot
+        string customer_email_snapshot
+        string customer_phone_snapshot
+        decimal total_brl
+        text notes
+        jsonb custom_fields
+        string pdf_url "fonte de verdade da 2a via"
+        timestamp sent_at
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    QUOTE ||--o{ QUOTE_ITEM : lista
+    QUOTE_ITEM {
+        uuid id PK
+        uuid quote_id FK
+        string description
+        decimal quantity
+        decimal unit_price_brl
+        decimal line_total_brl
+    }
+</file>
+
+<file path="package.json">
+{
+  "name": "orcaai",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@11.18.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "dev": "pnpm infra:up && pnpm -r --parallel dev",
+    "infra:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
+    "infra:logs": "docker compose --env-file .env -f infra/docker-compose.yml logs -f",
+    "db:migrate": "pnpm --filter @orcaai/db migrate",
+    "db:generate": "pnpm --filter @orcaai/db generate"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.8.0",
+    "prettier": "^3.9.6",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.65.0"
+  }
+}
+</file>
+
+<file path="pnpm-workspace.yaml">
+packages:
+  - "apps/*"
+  - "packages/*"
+
+overrides:
+  typescript: "^6"
+
+allowBuilds:
+  "@prisma/client": true
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+  # acelerador nativo opcional do msgpackr (bullmq); há fallback em JS
+  msgpackr-extract: false
+</file>
+
+<file path="tsconfig.base.json">
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "sourceMap": true,
+    "resolveJsonModule": true
+  }
+}
+</file>
+
+</files>

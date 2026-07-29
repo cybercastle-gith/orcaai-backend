@@ -1,0 +1,56 @@
+
+# Blueprint do ambiente de staging no Render.
+# Render lê este arquivo da raiz do repositório; com autoDeploy ligado, todo
+# merge na branch `main` reconstrói e republica os serviços automaticamente.
+
+databases:
+  - name: orcaai-staging-db
+    databaseName: orcaai
+    user: orcaai
+    plan: free
+
+services:
+  # =====================================
+  # Redis (Key Value) — BullMQ exige noeviction
+  # =====================================
+  - type: keyvalue
+    name: orcaai-staging-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: [] # acesso apenas pela rede interna do Render
+
+  # =====================================
+  # API
+  # =====================================
+  - type: web
+    name: orcaai-staging-api
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    # As migrations rodam a cada boot, antes de subir o servidor. `migrate deploy`
+    # é idempotente: sem migration pendente ele sai imediatamente.
+    dockerCommand: >-
+      /bin/sh -c "cd packages/db && ./node_modules/.bin/prisma migrate deploy && cd /app && node apps/api/dist/server.js"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3001
+      - key: DATABASE_URL
+        fromDatabase:
+          name: orcaai-staging-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: orcaai-staging-redis
+          property: connectionString
+      # Swagger em /api-docs — ligado em staging para inspeção manual
+      - key: DOCS_ENABLED
+        value: 'true'
+      - key: CORS_ORIGINS
+        sync: false

@@ -1,0 +1,37 @@
+{
+  "name": "orcaai",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@11.18.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "dev": "pnpm infra:dev:up && pnpm -r --parallel dev",
+    "infra:dev:up": "docker compose --env-file .env -f infra/docker-compose.dev.yml up -d",
+    "infra:dev:down": "docker compose --env-file .env -f infra/docker-compose.dev.yml down",
+    "infra:dev:logs": "docker compose --env-file .env -f infra/docker-compose.dev.yml logs -f",
+    "infra:up": "docker compose --env-file .env -f infra/docker-compose.dev.yml up -d",
+    "infra:down": "docker compose --env-file .env -f infra/docker-compose.dev.yml down",
+    "infra:logs": "docker compose --env-file .env -f infra/docker-compose.dev.yml logs -f",
+    "docker:build": "docker compose --env-file .env -f infra/docker-compose.yml build",
+    "docker:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d",
+    "docker:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
+    "docker:logs": "docker compose --env-file .env -f infra/docker-compose.yml logs -f",
+    "docker:restart": "pnpm docker:down && pnpm docker:build && pnpm docker:up",
+    "docker:clean": "docker compose --env-file .env -f infra/docker-compose.yml down -v --remove-orphans",
+    "db:migrate": "pnpm --filter @orcaai/db migrate",
+    "db:generate": "pnpm --filter @orcaai/db generate"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.8.0",
+    "prettier": "^3.9.6",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.65.0"
+  }
+}

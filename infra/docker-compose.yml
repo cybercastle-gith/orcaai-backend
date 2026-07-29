@@ -1,0 +1,134 @@
+name: orcaai
+
+services:
+  # =====================================
+  # INFRAESTRUTURA
+  # =====================================
+  
+  postgres:
+    image: postgres:17-alpine
+    container_name: orcaai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env da raiz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env da raiz}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB no .env da raiz}
+    ports:
+      # 5432 e 5433 já estão ocupadas nesta máquina (Postgres do host e postgres_solar)
+      - '${POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - orcaai-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: orcaai-redis
+    restart: unless-stopped
+    # noeviction é obrigatório: com eviction o BullMQ perde jobs silenciosamente
+    command: ['redis-server', '--maxmemory-policy', 'noeviction', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - orcaai-network
+
+  # =====================================
+  # APLICAÇÕES
+  # =====================================
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    container_name: orcaai-api
+    restart: unless-stopped
+    ports:
+      - '${PORT:-3001}:3001'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-3001}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      DOCS_ENABLED: ${DOCS_ENABLED:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - orcaai-network
+    # Executa migrations antes de iniciar a API
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        dumb-init -- node -e "
+          const { spawn } = require('child_process');
+          const { PrismaClient } = require('./packages/db/dist/index.js');
+          
+          (async () => {
+            console.log('🔄 Executando migrations...');
+            const prisma = new PrismaClient();
+            try {
+              await prisma.\$$connect();
+              console.log('✅ Database conectado');
+              await prisma.\$$disconnect();
+            } catch (err) {
+              console.error('❌ Erro ao conectar:', err);
+              process.exit(1);
+            }
+            
+            console.log('🚀 Iniciando API...');
+            const app = spawn('node', ['apps/api/dist/server.js'], { stdio: 'inherit' });
+            app.on('exit', (code) => process.exit(code));
+          })();
+        "
+
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/worker/Dockerfile
+    container_name: orcaai-worker
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    networks:
+      - orcaai-network
+
+# =====================================
+# VOLUMES
+# =====================================
+volumes:
+  postgres-data:
+    name: orcaai-postgres-data
+  redis-data:
+    name: orcaai-redis-data
+
+# =====================================
+# NETWORKS
+# =====================================
+networks:
+  orcaai-network:
+    name: orcaai-network
+    driver: bridge

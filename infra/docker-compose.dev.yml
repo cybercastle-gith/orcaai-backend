@@ -1,0 +1,49 @@
+name: orcaai
+
+# =====================================
+# Docker Compose para DESENVOLVIMENTO
+# Apenas infraestrutura (PostgreSQL + Redis)
+# As aplicações rodam no host com 'pnpm dev'
+# =====================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: orcaai-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env da raiz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env da raiz}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB no .env da raiz}
+    ports:
+      # 5432 e 5433 já estão ocupadas nesta máquina (Postgres do host e postgres_solar)
+      - '${POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: orcaai-redis-dev
+    restart: unless-stopped
+    # noeviction é obrigatório: com eviction o BullMQ perde jobs silenciosamente
+    command: ['redis-server', '--maxmemory-policy', 'noeviction', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+    name: orcaai-postgres-data-dev
+  redis-data:
+    name: orcaai-redis-data-dev

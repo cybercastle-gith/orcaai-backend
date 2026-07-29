@@ -1,0 +1,304 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =========================================================
+// ENUMS
+// =========================================================
+
+enum AccountStatus {
+  ONBOARDING
+  ACTIVE
+  BLOCKED
+}
+
+enum WhatsAppProvider {
+  Z_API
+  ZAPSTER
+}
+
+enum WhatsAppStatus {
+  QR_PENDING
+  CONNECTED
+  DISCONNECTED
+}
+
+enum PlanCode {
+  TRIAL
+  BASICO
+  PRO
+  PREMIUM
+}
+
+enum ChargeType {
+  SUBSCRIPTION
+  OVERAGE
+}
+
+enum ChargeStatus {
+  PENDING
+  PAID
+  EXPIRED
+}
+
+enum ConversationStatus {
+  OPEN
+  WAITING_APPROVAL
+  HUMAN
+  CLOSED
+}
+
+enum MessageDirection {
+  IN
+  OUT
+}
+
+enum MessageSender {
+  CUSTOMER
+  AI
+  OWNER
+}
+
+enum QuoteStatus {
+  CRIADO
+  AGUARDANDO_APROVACAO
+  ENVIADO
+  ACEITO
+  RECUSADO
+}
+
+// =========================================================
+// MODELS
+// =========================================================
+
+// ---------------------------------------------------------
+// ACCOUNT - Conta unificada (user + business + WhatsApp)
+// ---------------------------------------------------------
+model Account {
+  id                   String         @id @default(uuid()) @db.Uuid
+  email                String         @unique
+  passwordHash         String         @map("password_hash")
+  ownerName            String         @map("owner_name")
+  tradeName            String         @map("trade_name")
+  document             String         // CPF ou CNPJ
+  phone                String
+  addressLine          String?        @map("address_line") @db.Text
+  planCode             PlanCode       @map("plan_code")
+  status               AccountStatus
+  autoSendQuotes       Boolean        @default(false) @map("auto_send_quotes")
+  aiSystemPrompt       String?        @map("ai_system_prompt") @db.Text
+  onboardingAnswers    Json?          @map("onboarding_answers")
+  onboardingDone       Boolean        @default(false) @map("onboarding_done")
+  aiCostLimitBrl       Decimal?       @map("ai_cost_limit_brl") @db.Decimal(10, 2)
+  aiCostMonthBrl       Decimal        @default(0) @map("ai_cost_month_brl") @db.Decimal(10, 2)
+  subscriptionDueDate  DateTime?      @map("subscription_due_date") @db.Date
+  waProvider           WhatsAppProvider? @map("wa_provider")
+  waInstanceId         String?        @unique @map("wa_instance_id")
+  waPhone              String?        @map("wa_phone")
+  waStatus             WhatsAppStatus? @map("wa_status")
+  waConnectedAt        DateTime?      @map("wa_connected_at")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+
+  // Relacionamentos
+  customers            Customer[]
+  conversations        Conversation[]
+  quotes               Quote[]
+  quoteTemplates       QuoteTemplate[]
+  charges              Charge[]
+
+  @@map("accounts")
+}
+
+// ---------------------------------------------------------
+// CHARGE - Cobranças (assinatura e excedente)
+// ---------------------------------------------------------
+model Charge {
+  id                String       @id @default(uuid()) @db.Uuid
+  accountId         String       @map("account_id") @db.Uuid
+  type              ChargeType
+  status            ChargeStatus
+  amountBrl         Decimal      @map("amount_brl") @db.Decimal(10, 2)
+  providerChargeId  String?      @unique @map("provider_charge_id") // Abacate Pay
+  pixCopyPaste      String?      @map("pix_copy_paste") @db.Text
+  pixQrcodeUrl      String?      @map("pix_qrcode_url") @db.Text
+  referenceMonth    DateTime?    @map("reference_month") @db.Date
+  dueAt             DateTime?    @map("due_at")
+  paidAt            DateTime?    @map("paid_at")
+  createdAt         DateTime     @default(now()) @map("created_at")
+
+  // Relacionamentos
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("charges")
+}
+
+// ---------------------------------------------------------
+// WEBHOOK_EVENT - Log de eventos de webhooks
+// ---------------------------------------------------------
+model WebhookEvent {
+  id             String    @id @default(uuid()) @db.Uuid
+  source         String    // ZAPI, ABACATE
+  externalId     String    @map("external_id")
+  payload        Json
+  processed      Boolean   @default(false)
+  errorMessage   String?   @map("error_message") @db.Text
+  receivedAt     DateTime  @default(now()) @map("received_at")
+
+  @@unique([source, externalId])
+  @@index([processed])
+  @@map("webhook_events")
+}
+
+// ---------------------------------------------------------
+// CUSTOMER - Clientes de cada account
+// ---------------------------------------------------------
+model Customer {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  phoneE164   String   @map("phone_e164")
+  name        String
+  document    String?
+  email       String?
+  addressLine String?  @map("address_line") @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relacionamentos
+  account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  quotes        Quote[]
+
+  @@index([accountId, phoneE164])
+  @@map("customers")
+}
+
+// ---------------------------------------------------------
+// CONVERSATION - Conversas WhatsApp
+// ---------------------------------------------------------
+model Conversation {
+  id              String             @id @default(uuid()) @db.Uuid
+  accountId       String             @map("account_id") @db.Uuid
+  customerId      String             @map("customer_id") @db.Uuid
+  status          ConversationStatus
+  aiCostBrl       Decimal            @default(0) @map("ai_cost_brl") @db.Decimal(10, 2)
+  lastMessageAt   DateTime?          @map("last_message_at")
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  // Relacionamentos
+  account  Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  customer Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  messages Message[]
+  quotes   Quote[]
+
+  @@index([accountId, status])
+  @@index([customerId])
+  @@map("conversations")
+}
+
+// ---------------------------------------------------------
+// MESSAGE - Mensagens das conversas
+// ---------------------------------------------------------
+model Message {
+  id                 String           @id @default(uuid()) @db.Uuid
+  conversationId     String           @map("conversation_id") @db.Uuid
+  direction          MessageDirection
+  sender             MessageSender
+  body               String?          @db.Text
+  mediaUrl           String?          @map("media_url")
+  providerMessageId  String?          @map("provider_message_id")
+  tokensInput        Int?             @map("tokens_input")
+  tokensOutput       Int?             @map("tokens_output")
+  costBrl            Decimal?         @map("cost_brl") @db.Decimal(10, 4)
+  createdAt          DateTime         @default(now()) @map("created_at")
+
+  // Relacionamentos
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+// ---------------------------------------------------------
+// QUOTE_TEMPLATE - Templates de orçamento
+// ---------------------------------------------------------
+model QuoteTemplate {
+  id              String   @id @default(uuid()) @db.Uuid
+  accountId       String   @map("account_id") @db.Uuid
+  name            String
+  aiSelectionRule String?  @map("ai_selection_rule") @db.Text
+  layout          Json?    // header, footer, logo, campos extras
+  defaultNotes    String?  @map("default_notes") @db.Text
+  isDefault       Boolean  @default(false) @map("is_default")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relacionamentos
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  quotes  Quote[]
+
+  @@index([accountId, isActive])
+  @@map("quote_templates")
+}
+
+// ---------------------------------------------------------
+// QUOTE - Orçamentos
+// ---------------------------------------------------------
+model Quote {
+  id                      String        @id @default(uuid()) @db.Uuid
+  accountId               String        @map("account_id") @db.Uuid
+  customerId              String        @map("customer_id") @db.Uuid
+  conversationId          String?       @map("conversation_id") @db.Uuid
+  templateId              String?       @map("template_id") @db.Uuid
+  quoteNumber             String        @unique @map("quote_number")
+  status                  QuoteStatus
+  issueDate               DateTime      @map("issue_date") @db.Date
+  customerNameSnapshot    String        @map("customer_name_snapshot")
+  customerDocumentSnapshot String?      @map("customer_document_snapshot")
+  customerAddressSnapshot String?       @map("customer_address_snapshot") @db.Text
+  customerEmailSnapshot   String?       @map("customer_email_snapshot")
+  customerPhoneSnapshot   String        @map("customer_phone_snapshot")
+  totalBrl                Decimal       @map("total_brl") @db.Decimal(10, 2)
+  notes                   String?       @db.Text
+  customFields            Json?         @map("custom_fields")
+  pdfUrl                  String?       @map("pdf_url")
+  sentAt                  DateTime?     @map("sent_at")
+  createdAt               DateTime      @default(now()) @map("created_at")
+  updatedAt               DateTime      @updatedAt @map("updated_at")
+
+  // Relacionamentos
+  account      Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  customer     Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  conversation Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  template     QuoteTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  items        QuoteItem[]
+
+  @@index([accountId, status])
+  @@index([customerId])
+  @@map("quotes")
+}
+
+// ---------------------------------------------------------
+// QUOTE_ITEM - Itens dos orçamentos
+// ---------------------------------------------------------
+model QuoteItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  quoteId      String  @map("quote_id") @db.Uuid
+  description  String
+  quantity     Decimal @db.Decimal(10, 2)
+  unitPriceBrl Decimal @map("unit_price_brl") @db.Decimal(10, 2)
+  lineTotalBrl Decimal @map("line_total_brl") @db.Decimal(10, 2)
+
+  // Relacionamentos
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+  @@map("quote_items")
+}
