@@ -37,7 +37,24 @@
       "Bash(export PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=\"Sim, pode rodar\")",
       "Bash(export PGPASSWORD=orcaai)",
       "Bash(psql -h localhost -p 5434 -U orcaai -d postgres -c \"DROP DATABASE orcaai_migtest;\")",
-      "Bash(psql -h localhost -p 5434 -U orcaai -d orcaai -tAc \"select count\\(*\\) from information_schema.tables where table_schema='public';\")"
+      "Bash(psql -h localhost -p 5434 -U orcaai -d orcaai -tAc \"select count\\(*\\) from information_schema.tables where table_schema='public';\")",
+      "Bash(pnpm --filter @orcaai/api add argon2)",
+      "Bash(pnpm --filter @orcaai/api remove argon2)",
+      "Bash(pnpm --filter @orcaai/api add @node-rs/argon2)",
+      "Bash(pnpm --filter @orcaai/api typecheck)",
+      "Bash(curl -s -w '\\\\nHTTP %{http_code}\\\\n' -X POST localhost:3001/accounts -H 'content-type: application/json' -d '{\"email\":\"naoehemail\",\"password\":\"123\",\"ownerName\":\"R\",\"tradeName\":\"X\",\"document\":\"999\",\"phone\":\"11\"}')",
+      "Bash(curl -s -w \" HTTP %{http_code}\\\\n\" localhost:3001/health)",
+      "Bash(PGPASSWORD=orcaai psql -h localhost -p 5434 -U orcaai -d orcaai -tAc \"select left\\(password_hash,14\\) from accounts order by created_at desc limit 1;\")",
+      "Bash(curl -s localhost:3001/api-docs/json)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); p=d['paths']['/accounts']['post']; print\\('required:', p['requestBody']['content']['application/json']['schema']['required']\\); print\\('respostas:', list\\(p['responses'].keys\\(\\)\\)\\)\")",
+      "Bash(pkill -f \"tsx watch\")",
+      "Bash(python3 -c ' *)",
+      "Bash(curl -s -o /dev/null -w 'POST /accounts -> %{http_code}\\\\n' -X POST localhost:3001/accounts -H 'content-type: application/json' -d '{\"email\":\"final.__TRACKED_VAR__@orcaai.dev\",\"password\":\"senha12345\",\"ownerName\":\"Ruan\",\"tradeName\":\"Elétrica\",\"document\":\"12345678909\",\"phone\":\"5511988887777\",\"addressLine\":\"Rua X, 100\"}')",
+      "Bash(PGPASSWORD=orcaai psql -h localhost -p 5434 -U orcaai -d orcaai -tAc \"delete from accounts where email like 'teste.%@orcaai.dev' or email like 'final.%@orcaai.dev'; select count\\(*\\) from accounts;\")",
+      "Bash(PGPASSWORD=orcaai psql -h localhost -p 5434 -U orcaai -d orcaai -c \"delete from accounts where email like 'teste.%@orcaai.dev' or email like 'final.%@orcaai.dev';\" -tAc \"select count\\(*\\) from accounts;\")",
+      "Bash(node --input-type=module -e \"import { AccountStatus, PlanCode } from '@orcaai/db'; console.log\\('runtime:', AccountStatus, PlanCode\\);\")",
+      "Bash(./node_modules/.bin/tsc --version)",
+      "Bash(python3 -c \"import json,sys; print\\(json.load\\(sys.stdin\\)['version']\\)\")"
     ]
   }
 }

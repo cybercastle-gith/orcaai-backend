@@ -1,0 +1,6 @@
+{
+  // O projeto usa TypeScript 6; o TS embutido no editor é mais antigo e não lê
+  // corretamente os .d.ts gerados (ex.: os enums do Prisma em @orcaai/db).
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true
+}

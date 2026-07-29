@@ -2,8 +2,11 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import { prisma } from '@orcaai/db';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 
 import { config } from './config.js';
+import { registerModules } from './modules/routes.js';
 import { registerErrorHandler } from './plugins/errorHandler.js';
 import { registerSwagger } from './plugins/swagger.js';
 
@@ -15,6 +18,10 @@ export class App {
       logger: { level: config.isProduction ? 'info' : 'debug' },
       trustProxy: true,
     });
+
+    // o zod passa a ser a fonte da verdade de validação e serialização das rotas
+    this._app.setValidatorCompiler(validatorCompiler);
+    this._app.setSerializerCompiler(serializerCompiler);
 
     this.registerGracefulShutdown();
   }
@@ -77,20 +84,18 @@ export class App {
           tags: ['infra'],
           summary: 'Verifica se a API está no ar.',
           response: {
-            200: {
-              type: 'object',
-              properties: { status: { type: 'string' }, mode: { type: 'string' } },
-            },
+            200: z.object({ status: z.string(), mode: z.string() }),
           },
         },
       },
       async () => ({ status: 'ok', mode: config.mode }),
     );
 
-    // módulos de domínio entram aqui:
-    // await this._app.register(whatsappRoutes, { prefix: '/whatsapp' });
-
+    // precisa vir ANTES do register dos módulos: o Fastify não propaga o error
+    // handler para contextos encapsulados que já foram criados
     registerErrorHandler(this._app);
+
+    await registerModules(this._app);
   }
 
   private async initDatabase(): Promise<void> {
