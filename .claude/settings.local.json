@@ -25,7 +25,19 @@
       "Bash(timeout 570 docker build -f apps/api/Dockerfile -t orcaai-api:staging-test .)",
       "Bash(docker rm *)",
       "Bash(docker run *)",
-      "Bash(curl -s -w \"\\\\nHTTP %{http_code}\\\\n\" http://localhost:3009/health)"
+      "Bash(curl -s -w \"\\\\nHTTP %{http_code}\\\\n\" http://localhost:3009/health)",
+      "Bash(export DATABASE_URL=\"postgresql://orcaai:orcaai@localhost:5434/orcaai_migtest\")",
+      "Bash(pnpm db:drop)",
+      "Bash(PGPASSWORD=orcaai psql -h localhost -p 5434 -U orcaai -d orcaai_migtest -tAc \"select count\\(*\\) from information_schema.tables where table_schema='public';\")",
+      "Bash(PGPASSWORD=orcaai psql -h localhost -p 5434 -U orcaai -d orcaai_migtest -tAc \"select count\\(*\\) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname='public';\")",
+      "Bash(pnpm db:migrate:deploy)",
+      "Bash(pnpm db:reset)",
+      "Bash(pnpm db:migrate:status)",
+      "Bash(./node_modules/.bin/prisma migrate *)",
+      "Bash(export PRISMA_USER_CONSENT_FOR_DANGEROUS_AI_ACTION=\"Sim, pode rodar\")",
+      "Bash(export PGPASSWORD=orcaai)",
+      "Bash(psql -h localhost -p 5434 -U orcaai -d postgres -c \"DROP DATABASE orcaai_migtest;\")",
+      "Bash(psql -h localhost -p 5434 -U orcaai -d orcaai -tAc \"select count\\(*\\) from information_schema.tables where table_schema='public';\")"
     ]
   }
 }

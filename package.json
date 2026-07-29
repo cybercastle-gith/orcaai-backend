@@ -25,7 +25,11 @@
     "docker:restart": "pnpm docker:down && pnpm docker:build && pnpm docker:up",
     "docker:clean": "docker compose --env-file .env -f infra/docker-compose.yml down -v --remove-orphans",
     "db:migrate": "pnpm --filter @orcaai/db migrate",
-    "db:generate": "pnpm --filter @orcaai/db generate"
+    "db:generate": "pnpm --filter @orcaai/db generate",
+    "db:migrate:deploy": "pnpm --filter @orcaai/db migrate:deploy",
+    "db:migrate:status": "pnpm --filter @orcaai/db migrate:status",
+    "db:drop": "pnpm --filter @orcaai/db db:drop",
+    "db:reset": "pnpm --filter @orcaai/db db:reset"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
