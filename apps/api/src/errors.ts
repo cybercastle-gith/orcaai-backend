@@ -18,4 +18,8 @@ export class HttpError extends Error {
   static notFound(message: string): HttpError {
     return new HttpError(404, 'NotFound', message);
   }
+
+  static unauthorized(message: string): HttpError {
+    return new HttpError(401, 'Unauthorized', message);
+  }
 }

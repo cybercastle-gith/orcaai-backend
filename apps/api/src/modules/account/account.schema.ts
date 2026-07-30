@@ -17,7 +17,7 @@ const phoneSchema = z
   });
 
 export const createAccountSchema = z.object({
-  email: z.string().email('E-mail inválido.').toLowerCase().trim(),
+  email: z.email('E-mail inválido.').toLowerCase().trim(),
   password: z.string().min(8, 'Senha deve ter no mínimo 8 caracteres.').max(72),
   ownerName: z.string().min(2, 'Nome do responsável é obrigatório.').trim(),
   tradeName: z.string().min(2, 'Nome fantasia é obrigatório.').trim(),
@@ -42,3 +42,21 @@ export const accountPublicSchema = z.object({
 });
 
 export type AccountPublic = z.infer<typeof accountPublicSchema>;
+
+// ... imports existentes ...
+
+// ✨ Adicione este schema
+export const loginSchema = z.object({
+  email: z.email('E-mail inválido.').toLowerCase().trim(),
+  password: z.string().min(1, 'Senha é obrigatória.'),
+});
+
+export type LoginInput = z.infer<typeof loginSchema>;
+
+// ✨ Adicione este schema para a resposta do login
+export const loginResponseSchema = z.object({
+  account: accountPublicSchema,
+  token: z.string(),
+});
+
+export type LoginResponse = z.infer<typeof loginResponseSchema>;

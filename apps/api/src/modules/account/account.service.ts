@@ -1,12 +1,18 @@
-import { hash } from '@node-rs/argon2';
+import { hash, verify } from '@node-rs/argon2';
 import { AccountStatus, PlanCode, prisma } from '@orcaai/db';
 
 import { HttpError } from '../../errors.js';
 import type { AccountPublic, CreateAccountInput } from './account.schema.js';
+import { generateToken } from '../../lib/jwt.js';
 
 /** Violação de unique constraint do Prisma. */
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
+}
+
+export interface LoginResponse {
+  account: AccountPublic;
+  token: string;
 }
 
 export class AccountService {
@@ -51,5 +57,47 @@ export class AccountService {
       }
       throw error;
     }
+  }
+
+  public async login(email: string, password: string): Promise<LoginResponse> {
+    const account = await prisma.account.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        ownerName: true,
+        tradeName: true,
+        phone: true,
+        planCode: true,
+        status: true,
+        onboardingDone: true,
+        createdAt: true,
+        passwordHash: true,
+      },
+    });
+
+    if (!account) {
+      throw HttpError.unauthorized('E-mail ou senha inválidos.');
+    }
+
+    const isPasswordValid = await verify(account.passwordHash, password);
+
+    if (!isPasswordValid) {
+      throw HttpError.unauthorized('E-mail ou senha inválidos.');
+    }
+
+    // Remove passwordHash da resposta
+    const { passwordHash, ...accountPublic } = account;
+
+    // Gera token JWT
+    const token = generateToken({
+      accountId: account.id,
+      email: account.email,
+    });
+
+    return {
+      account: accountPublic,
+      token,
+    };
   }
 }
