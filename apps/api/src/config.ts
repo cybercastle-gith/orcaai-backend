@@ -10,6 +10,8 @@ const schema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((value) => value === 'true'),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter no mínimo 32 caracteres'),
+  JWT_EXPIRES_IN: z.string().default('7d'),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -33,4 +35,6 @@ export const config = {
   corsOrigins: env.CORS_ORIGINS.split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
+  jwtSecret: env.JWT_SECRET,
+  jwtExpiresIn: env.JWT_EXPIRES_IN,
 } as const;
